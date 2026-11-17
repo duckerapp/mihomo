@@ -35,10 +35,12 @@ const (
 
 	// The REALITY protocol uses Xray-style release bytes as a compatibility
 	// gate. These bytes represent Mihomo's tested REALITY compatibility, not
-	// Mihomo's application version.
+	// Mihomo's application version. 26.12.23 is the newest release among Xray
+	// (26.12.22) and the Jolymmiles fork (v26.12.23-1733), so a server of either
+	// that sets minClientVer to keep old clients out still lets us in.
 	realityClientVersionMajor byte = 26
-	realityClientVersionMinor byte = 7
-	realityClientVersionPatch byte = 11
+	realityClientVersionMinor byte = 12
+	realityClientVersionPatch byte = 23
 )
 
 type RealityConfig struct {
