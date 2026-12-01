@@ -41,3 +41,30 @@ func TestSelectorSetWhileRouting(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+// A proxy whose health the test sets.
+type healthProxy struct {
+	C.Proxy
+	name    string
+	healthy bool
+}
+
+func (p healthProxy) Name() string                { return p.name }
+func (p healthProxy) AliveForTestUrl(string) bool { return p.healthy }
+
+// A pin that went down leaves the group to the next alive member, on the first call as well (F-734).
+func TestFallbackSkipsADeadPinToTheNextAliveMember(t *testing.T) {
+	nodes := []C.Proxy{
+		healthProxy{name: "first-offline"},
+		healthProxy{name: "pinned-offline"},
+		healthProxy{name: "healthy", healthy: true},
+	}
+	pd, err := provider.NewCompatibleProvider("test", nodes, provider.NewHealthCheck(nodes, "", 0, 0, true, nil))
+	require.NoError(t, err)
+	f, err := NewFallback(GroupCommonOption{Name: "f"}, FallbackOption{}, nodes[2], []P.ProxyProvider{pd})
+	require.NoError(t, err)
+
+	f.ForceSet("pinned-offline")
+	require.Equal(t, "healthy", f.Now())
+	require.Equal(t, "healthy", f.Now())
+}
