@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -425,7 +426,8 @@ func batchExchange(ctx context.Context, clients []dnsClient, m *D.Msg) (msg *D.M
 		}
 		client := client // shadow define client to ensure the value captured by the closure will not be changed in the next loop
 		fast.Go(func() (*D.Msg, error) {
-			log.Debugln("[DNS] resolve %s %s from %s", domain, qTypeStr, client.Address())
+			address := logAddress(client.Address())
+			log.Debugln("[DNS] resolve %s %s from %s", domain, qTypeStr, address)
 			m, err := client.ExchangeContext(ctx, m)
 			if err == nil && cache && (m.Rcode == D.RcodeServerFailure || m.Rcode == D.RcodeRefused) {
 				// currently, cache indicates whether this msg was from a RCode client,
@@ -435,11 +437,12 @@ func batchExchange(ctx context.Context, clients []dnsClient, m *D.Msg) (msg *D.M
 			if err != nil {
 				// Canceled means another nameserver has already answered.
 				if !errors.Is(err, context.Canceled) {
-					log.Debugln("[DNS] %s failed: %v", client.Address(), err)
+					// A DoH request's error quotes its whole link as well.
+					log.Debugln("[DNS] %s failed: %s", address, strings.ReplaceAll(err.Error(), client.Address(), address))
 				}
 				return nil, err
 			}
-			log.Debugln("[DNS] %s --> %s from %s", domain, msgToLogString(m), client.Address())
+			log.Debugln("[DNS] %s --> %s from %s", domain, msgToLogString(m), address)
 			return m, nil
 		})
 	}
@@ -452,4 +455,14 @@ func batchExchange(ctx context.Context, clients []dnsClient, m *D.Msg) (msg *D.M
 		}
 	}
 	return
+}
+
+// logAddress is a nameserver as the log names it: a link keeps its scheme and host, without the path, query or user
+// that can carry an account's id (a DoH resolver's). The server alone is what the line is for (D-144).
+func logAddress(addr string) string {
+	u, err := url.Parse(addr)
+	if err != nil || u.Host == "" || u.Path == "" && u.RawQuery == "" && u.User == nil {
+		return addr
+	}
+	return u.Scheme + "://" + u.Host
 }
