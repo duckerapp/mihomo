@@ -116,7 +116,10 @@ func (f *Fallback) findAliveProxy(touch bool) C.Proxy {
 				if proxy.AliveForTestUrl(f.testUrl) {
 					return proxy
 				} else {
+					// A pick made meanwhile stays. The rest of the list goes on as with no pin, as before the
+					// pick was read once: comparing it again returned proxies[0] instead of the next alive one.
 					f.selected.CompareAndSwap(selected, "")
+					selected = ""
 				}
 			}
 		}
