@@ -68,3 +68,32 @@ func TestFallbackSkipsADeadPinToTheNextAliveMember(t *testing.T) {
 	require.Equal(t, "healthy", f.Now())
 	require.Equal(t, "healthy", f.Now())
 }
+
+// Picks and reads of the fastest member at once: `go test -race` reports an unguarded fastNode (F-734).
+func TestURLTestPickWhileRouting(t *testing.T) {
+	proxies := []C.Proxy{
+		adapter.NewProxy(outbound.NewDirectWithOption(outbound.DirectOption{Name: "a"})),
+		adapter.NewProxy(outbound.NewDirectWithOption(outbound.DirectOption{Name: "bb"})),
+	}
+	pd, err := provider.NewCompatibleProvider("test", proxies, provider.NewHealthCheck(proxies, "", 0, 0, true, nil))
+	require.NoError(t, err)
+	u, err := NewURLTest(GroupCommonOption{Name: "u"}, URLTestOption{}, proxies[0], []P.ProxyProvider{pd})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 1000; i++ {
+			u.ForceSet(proxies[i%2].Name())
+			_ = u.Now()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 1000; i++ {
+			_ = u.Now()
+		}
+	}()
+	wg.Wait()
+}
