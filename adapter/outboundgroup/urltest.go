@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/metacubex/mihomo/common/atomic"
@@ -27,7 +28,9 @@ type URLTest struct {
 	tolerance      uint16
 	disableUDP     bool
 	fastNode       C.Proxy
-	fastSingle     *singledo.Single[C.Proxy]
+	// fastNode's guard: fastSingle.Reset lets a second calculation start while the first still runs.
+	fastMux    sync.Mutex
+	fastSingle *singledo.Single[C.Proxy]
 }
 
 func (u *URLTest) Now() string {
@@ -103,6 +106,9 @@ func (u *URLTest) healthCheck() {
 
 func (u *URLTest) fast(touch bool) C.Proxy {
 	elm, _, shared := u.fastSingle.Do(func() (C.Proxy, error) {
+		u.fastMux.Lock()
+		defer u.fastMux.Unlock()
+
 		proxies := u.GetProxies(touch)
 		if selected := u.selected.Load(); selected != "" {
 			for _, proxy := range proxies {
