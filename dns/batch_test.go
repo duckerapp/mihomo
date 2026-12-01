@@ -65,3 +65,16 @@ func TestBatchExchangeLogsFailedNameserver(t *testing.T) {
 		t.Fatalf("failed lines: %q", failed)
 	}
 }
+
+func TestLogAddressKeepsOnlyTheServer(t *testing.T) {
+	for in, want := range map[string]string{
+		"10.0.0.1:53":                             "10.0.0.1:53",
+		"tls://1.1.1.1:853":                       "tls://1.1.1.1:853",
+		"https://dns.nextdns.io/abc123":           "https://dns.nextdns.io",
+		"https://user:pw@dns.example:8443/q?id=1": "https://dns.example:8443",
+	} {
+		if got := logAddress(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
