@@ -17,8 +17,8 @@ import (
 	"golang.org/x/crypto/curve25519"
 )
 
-// After RebindWireGuard a started outbound must complete a fresh handshake with a real peer from
-// a new socket and keep receiving from it, and a closed outbound must leave the registry.
+// After RebindWireGuard a started outbound, wrapped as the parser wraps it, must complete a fresh
+// handshake with a real peer from a new socket and keep receiving from it.
 func TestRebindWireGuardRestartsSessionOnNewSocket(t *testing.T) {
 	for _, awg := range []*AmneziaWGOption{nil, {Version: 3, JC: 3, JMin: 10, JMax: 50}} {
 		t.Run(fmt.Sprintf("amnezia=%v", awg != nil), func(t *testing.T) { testRebindWireGuard(t, awg) })
@@ -114,7 +114,8 @@ func testRebindWireGuard(t *testing.T, awg *AmneziaWGOption) {
 	waitFor("the first handshake", func() bool { return handshake() != "0.0" && endpoint() != "" })
 	firstHandshake, firstEndpoint := handshake(), endpoint()
 
-	RebindWireGuard()
+	// A literal wrapper: NewAutoCloseProxyAdapter's finalizer could close w during the test.
+	RebindWireGuard(NewDirect(), &autoCloseProxyAdapter{ProxyAdapter: NewUdp443(w, Udp443Reject)})
 
 	waitFor("a fresh handshake", func() bool { return handshake() != firstHandshake })
 	if endpoint() == firstEndpoint {
@@ -122,12 +123,4 @@ func testRebindWireGuard(t *testing.T, awg *AmneziaWGOption) {
 	}
 	rx := ipcField(t, w.device, "rx_bytes")
 	waitFor("traffic from the peer after the restart", func() bool { return ipcField(t, w.device, "rx_bytes") != rx })
-
-	_ = w.Close()
-	wireguardRegistry.Lock()
-	_, left := wireguardRegistry.outbounds[w]
-	wireguardRegistry.Unlock()
-	if left {
-		t.Fatal("closed outbound is still registered")
-	}
 }
