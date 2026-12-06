@@ -45,6 +45,8 @@ const (
 type wireguardGoDevice interface {
 	Close()
 	IpcSet(uapiConf string) error
+	Down() error
+	Up() error
 }
 
 type WireGuard struct {
@@ -603,6 +605,7 @@ func (w *WireGuard) init0(ctx context.Context) (err error) {
 	}
 	w.device, w.tunDevice = wgDevice, tunDevice
 	w.initOk.Store(true)
+	registerWireGuard(w)
 	return nil
 }
 
@@ -805,6 +808,7 @@ func (w *WireGuard) genIpcConf(ctx context.Context, updateOnly bool) (string, er
 // Close implements C.ProxyAdapter
 func (w *WireGuard) Close() error {
 	w.runCancel()
+	unregisterWireGuard(w)
 	w.deviceMutex.Lock()
 	wgDevice := w.device
 	w.deviceMutex.Unlock()
