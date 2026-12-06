@@ -1,48 +1,29 @@
 package outbound
 
 import (
-	"sync"
-
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
 )
 
 // ducker: the engine keeps one connected UDP socket to the peer and replaces it only after
 // a failed read or write. When the phone switches from mobile data to Wi-Fi, the old network
 // lingers and that socket keeps sending without an error, so the tunnel stalls until a restart.
-// The client calls RebindWireGuard on every network change, next to the mux reset.
-// A new socket alone is not enough: the session would continue on the new network with plain
-// transport packets, and a flow that starts without the AmneziaWG decoy packets stays dead on
-// networks that filter WireGuard. Down and Up drop the session keys and open a new socket, so the
-// first packets on the new network are a fresh handshake with its decoys, as after a VPN restart.
+// The client calls RebindWireGuard when the default network becomes another one.
+// A new socket alone did not bring the tunnel back on the phone, while a VPN restart did; the
+// likely reason is that the session then continues on the new network without a fresh handshake
+// and its AmneziaWG decoys. Down and Up drop the session keys and open a new socket, so the
+// first packets on the new network are a fresh handshake, as after a VPN restart.
 
-var wireguardRegistry = struct {
-	sync.Mutex
-	outbounds map[*WireGuard]struct{}
-}{outbounds: make(map[*WireGuard]struct{})}
-
-func registerWireGuard(w *WireGuard) {
-	wireguardRegistry.Lock()
-	wireguardRegistry.outbounds[w] = struct{}{}
-	wireguardRegistry.Unlock()
-}
-
-func unregisterWireGuard(w *WireGuard) {
-	wireguardRegistry.Lock()
-	delete(wireguardRegistry.outbounds, w)
-	wireguardRegistry.Unlock()
-}
-
-// RebindWireGuard restarts the session of every started WireGuard and AmneziaWG outbound on a new
-// socket, so the next handshake leaves through the current default network.
-func RebindWireGuard() {
-	wireguardRegistry.Lock()
-	outbounds := make([]*WireGuard, 0, len(wireguardRegistry.outbounds))
-	for w := range wireguardRegistry.outbounds {
-		outbounds = append(outbounds, w)
-	}
-	wireguardRegistry.Unlock()
-
-	for _, w := range outbounds {
+// RebindWireGuard restarts the session of every started WireGuard and AmneziaWG outbound among
+// adapters on a new socket, so the next handshake leaves through the current default network.
+// Pass only the current config's outbounds: a replaced config's copy stays alive until garbage
+// collection with the same private key, and its handshake would take the peer session away.
+func RebindWireGuard(adapters ...C.ProxyAdapter) {
+	for _, adapter := range adapters {
+		w := unwrapWireGuard(adapter)
+		if w == nil {
+			continue
+		}
 		w.deviceMutex.Lock()
 		wgDevice := w.device
 		w.deviceMutex.Unlock()
@@ -58,5 +39,21 @@ func RebindWireGuard() {
 			continue
 		}
 		log.Infoln("[WG](%s) restarted after network change", w.option.Name)
+	}
+}
+
+// unwrapWireGuard sees through the wrappers adapter/parser.go can put around a WireGuard outbound.
+func unwrapWireGuard(adapter C.ProxyAdapter) *WireGuard {
+	for {
+		switch a := adapter.(type) {
+		case *WireGuard:
+			return a
+		case *autoCloseProxyAdapter:
+			adapter = a.ProxyAdapter
+		case *Udp443:
+			adapter = a.ProxyAdapter
+		default:
+			return nil
+		}
 	}
 }
