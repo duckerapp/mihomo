@@ -80,6 +80,9 @@ type ClientConfig struct {
 	// FallbackCipher is used when the server does not support cipher
 	// negotiation (OpenVPN --data-ciphers-fallback).
 	FallbackCipher string
+	// ducker: OpenVPN --verify-x509-name and its type (x509name.go).
+	VerifyX509Name string
+	VerifyX509Type string
 }
 
 // DataCipherKeyLength returns the key size for the negotiated data cipher.
@@ -239,6 +242,9 @@ func (c *ClientConfig) Prepare() error {
 	c.CompLZO = normalizeCompLZO(c.CompLZO)
 
 	if err := c.ValidateInstallScriptSubset(); err != nil {
+		return err
+	}
+	if err := c.prepareVerifyX509Name(); err != nil {
 		return err
 	}
 	if len(bytes.TrimSpace(c.TLSAuth)) > 0 {
