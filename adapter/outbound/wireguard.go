@@ -596,6 +596,12 @@ func (w *WireGuard) init0(ctx context.Context) (err error) {
 		w.initErr = err
 		return w.initErr
 	}
+	// Start only queues tun.EventUp for the engine's own goroutine, and until it is handled the
+	// engine drops packets for a peer that is not running: the first packet after init was lost.
+	// The queued event then finds the device up and does nothing. Leave initErr unset to retry.
+	if err = wgDevice.Up(); err != nil {
+		return E.Cause(err, "start WireGuard device")
+	}
 
 	w.deviceMutex.Lock()
 	defer w.deviceMutex.Unlock()
