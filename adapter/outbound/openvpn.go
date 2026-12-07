@@ -25,6 +25,9 @@ type OpenVPN struct {
 	*Base
 	option *OpenVPNOption
 	config *ovpn.ClientConfig
+	// ducker: one config per remote, config first; remote is the one a start tries first.
+	remotes []*ovpn.ClientConfig
+	remote  int
 
 	tunDevice ipStack
 	client    *ovpn.Client
@@ -73,6 +76,15 @@ type OpenVPNOption struct {
 	// ducker: OpenVPN's verify-x509-name; the type is subject (default), name or name-prefix.
 	VerifyX509Name string `proxy:"verify-x509-name,omitempty"`
 	VerifyX509Type string `proxy:"verify-x509-type,omitempty"`
+	// ducker: OpenVPN's further remote lines, tried in order after server. handshake-timeout
+	// bounds each attempt.
+	Remotes []OpenVPNRemoteOption `proxy:"remotes,omitempty"`
+}
+
+type OpenVPNRemoteOption struct {
+	Server string `proxy:"server"`
+	Port   int    `proxy:"port,omitempty"`  // the node's port when omitted
+	Proto  string `proxy:"proto,omitempty"` // the node's proto when omitted
 }
 
 func openVPNTransitionWindow(value *int) (time.Duration, bool, error) {
@@ -130,6 +142,21 @@ func NewOpenVPN(option OpenVPNOption) (*OpenVPN, error) {
 	if err := cfg.Prepare(); err != nil {
 		return nil, err
 	}
+	remotes := []*ovpn.ClientConfig{cfg}
+	for _, remote := range option.Remotes {
+		next := *cfg
+		next.RemoteHost = remote.Server
+		if remote.Port != 0 {
+			next.RemotePort = uint16(remote.Port)
+		}
+		if remote.Proto != "" {
+			next.Proto = remote.Proto
+		}
+		if err := next.Prepare(); err != nil {
+			return nil, err
+		}
+		remotes = append(remotes, &next)
+	}
 
 	outbound := &OpenVPN{
 		Base: NewBase(BaseOption{
@@ -146,6 +173,7 @@ func NewOpenVPN(option OpenVPNOption) (*OpenVPN, error) {
 		}),
 		option:  &option,
 		config:  cfg,
+		remotes: remotes,
 		runLock: semaphore.NewWeighted(1),
 	}
 	if option.RemoteDnsResolve && len(option.Dns) > 0 {
@@ -299,11 +327,7 @@ func (o *OpenVPN) run(ctx context.Context) (ipStack, resolver.Resolver, error) {
 		go func() {
 			defer o.runLock.Release(1)
 
-			handshakeTimeout := time.Duration(o.option.HandshakeTimeout) * time.Second
-			handshakeCtx, handshakeCancel := context.WithTimeout(o.runCtx, handshakeTimeout)
-			defer handshakeCancel()
-
-			tunDevice, r, err := o.startLocked(handshakeCtx)
+			tunDevice, r, err := o.startLocked(o.runCtx)
 			resultCh <- runResult{tunDevice: tunDevice, resolver: r, err: err}
 		}()
 
@@ -318,12 +342,35 @@ func (o *OpenVPN) run(ctx context.Context) (ipStack, resolver.Resolver, error) {
 	return o.startLocked(runCtx)
 }
 
-func (o *OpenVPN) startLocked(handshakeCtx context.Context) (ipStack, resolver.Resolver, error) {
-	packetIO, err := o.openPacketIO(handshakeCtx)
+// startLocked tries each remote once, beginning with the last one that worked, and stays on
+// the first that completes a handshake. It stops early only when ctx ends.
+func (o *OpenVPN) startLocked(ctx context.Context) (ipStack, resolver.Resolver, error) {
+	var errs []error
+	for range o.remotes {
+		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
+		if o.option.HandshakeTimeout > 0 {
+			attemptCtx, cancel = context.WithTimeout(ctx, time.Duration(o.option.HandshakeTimeout)*time.Second)
+		}
+		tunDevice, r, err := o.startRemote(attemptCtx, o.remotes[o.remote])
+		cancel()
+		if err == nil {
+			return tunDevice, r, nil
+		}
+		errs = append(errs, err)
+		if ctx.Err() != nil {
+			break
+		}
+		o.remote = (o.remote + 1) % len(o.remotes)
+	}
+	return nil, nil, errors.Join(errs...)
+}
+
+func (o *OpenVPN) startRemote(handshakeCtx context.Context, config *ovpn.ClientConfig) (ipStack, resolver.Resolver, error) {
+	packetIO, err := o.openPacketIO(handshakeCtx, config)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect OpenVPN server: %w", err)
 	}
-	client, err := ovpn.NewClient(o.config, packetIO)
+	client, err := ovpn.NewClient(config, packetIO)
 	if err != nil {
 		_ = packetIO.Close()
 		return nil, nil, err
@@ -375,22 +422,22 @@ func openVPNPrefixesHas6(prefixes []netip.Prefix) bool {
 	return false
 }
 
-func (o *OpenVPN) openPacketIO(ctx context.Context) (ovpn.PacketIO, error) {
-	switch o.config.Proto {
+func (o *OpenVPN) openPacketIO(ctx context.Context, config *ovpn.ClientConfig) (ovpn.PacketIO, error) {
+	switch config.Proto {
 	case ovpn.ProtoUDP:
-		conn, err := o.dialer.DialContext(ctx, "udp", o.addr)
+		conn, err := o.dialer.DialContext(ctx, "udp", config.RemoteAddress())
 		if err != nil {
 			return nil, err
 		}
 		return ovpn.NewDatagramPacketIO(conn), nil
 	case ovpn.ProtoTCP:
-		conn, err := o.dialer.DialContext(ctx, "tcp", o.addr)
+		conn, err := o.dialer.DialContext(ctx, "tcp", config.RemoteAddress())
 		if err != nil {
 			return nil, err
 		}
 		return ovpn.NewTCPPacketIO(conn), nil
 	default:
-		return nil, fmt.Errorf("unsupported openvpn proto %q", o.config.Proto)
+		return nil, fmt.Errorf("unsupported openvpn proto %q", config.Proto)
 	}
 }
 
