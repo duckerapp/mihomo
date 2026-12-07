@@ -384,9 +384,9 @@ func updateUpdater(cfg *config.Config) {
 //go:linkname temporaryUpdateGeneral github.com/metacubex/mihomo/config.temporaryUpdateGeneral
 func temporaryUpdateGeneral(general *config.General) func() {
 	oldGeneral := GetGeneral()
-	updateGeneral(general, false)
+	updateParseGeneral(general)
 	return func() {
-		updateGeneral(oldGeneral, false)
+		updateParseGeneral(oldGeneral)
 	}
 }
 
@@ -417,6 +417,12 @@ func updateGeneral(general *config.General, logging bool) {
 
 	iface.FlushCache()
 
+	updateParseGeneral(general)
+}
+
+// updateParseGeneral sets only what parsing a config reads. A candidate's parse runs beside a live
+// tunnel, so its mode, IPv6, dialer and inbound settings wait for ApplyConfig.
+func updateParseGeneral(general *config.General) {
 	geodata.SetGeodataMode(general.GeodataMode)
 	geodata.SetLoader(general.GeodataLoader)
 	geodata.SetSiteMatcher(general.GeositeMatcher)
