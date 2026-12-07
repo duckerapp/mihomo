@@ -38,6 +38,8 @@ type OpenVPN struct {
 	runCancel context.CancelFunc
 	runLock   *semaphore.Weighted
 	running   bool
+	// ducker: ends the running session (openvpn_rebind.go); nil without one. Guarded by runLock.
+	stopSession func()
 }
 
 type OpenVPNOption struct {
@@ -276,6 +278,7 @@ func (o *OpenVPN) Close() error {
 	o.client = nil
 	o.tunDevice = nil
 	o.running = false
+	o.stopSession = nil
 	o.runLock.Release(1)
 
 	if client != nil {
@@ -456,10 +459,12 @@ func (o *OpenVPN) startPacketLoops() {
 				o.client = nil
 				o.tunDevice = nil
 				o.running = false
+				o.stopSession = nil
 			}
 			o.runLock.Release(1)
 		})
 	}
+	o.stopSession = stop
 	go func() {
 		defer stop()
 		buf := make([]byte, 64*1024)
