@@ -1754,12 +1754,14 @@ func (c *Client) tlsConfig() (*tls.Config, error) {
 		for _, cert := range cs.PeerCertificates[1:] {
 			intermediates.AddCert(cert)
 		}
-		_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{
+		if _, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{
 			Roots:         roots,
 			Intermediates: intermediates,
 			KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		})
-		return err
+		}); err != nil {
+			return err
+		}
+		return c.config.verifyX509Name(cs.PeerCertificates[0])
 	}
 	cfg := &tls.Config{
 		InsecureSkipVerify: true,

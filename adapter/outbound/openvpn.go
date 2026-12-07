@@ -70,6 +70,9 @@ type OpenVPNOption struct {
 
 	RemoteDnsResolve bool     `proxy:"remote-dns-resolve,omitempty"`
 	Dns              []string `proxy:"dns,omitempty"`
+	// ducker: OpenVPN's verify-x509-name; the type is subject (default), name or name-prefix.
+	VerifyX509Name string `proxy:"verify-x509-name,omitempty"`
+	VerifyX509Type string `proxy:"verify-x509-type,omitempty"`
 }
 
 func openVPNTransitionWindow(value *int) (time.Duration, bool, error) {
@@ -121,6 +124,8 @@ func NewOpenVPN(option OpenVPNOption) (*OpenVPN, error) {
 		PingRestart:         time.Duration(option.PingRestart) * time.Second,
 		TransitionWindow:    transitionWindow,
 		TransitionWindowSet: transitionWindowSet,
+		VerifyX509Name:      option.VerifyX509Name,
+		VerifyX509Type:      option.VerifyX509Type,
 	}
 	if err := cfg.Prepare(); err != nil {
 		return nil, err
