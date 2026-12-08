@@ -98,6 +98,16 @@ func TestParseProxyRejectsInvalidMuxCoolConfigurations(t *testing.T) {
 			match:   "xudp-proxy-udp443",
 		},
 		{
+			name:    "undecodable mux.cool",
+			mapping: map[string]any{"name": "test", "type": "direct", "mux.cool": map[string]any{"max-carriers": "many"}},
+			match:   "max-carriers",
+		},
+		{
+			name:    "undecodable smux",
+			mapping: map[string]any{"name": "test", "type": "direct", "smux": map[string]any{"max-connections": "many"}},
+			match:   "max-connections",
+		},
+		{
 			name: "smux conflict",
 			mapping: map[string]any{
 				"name": "test", "type": "direct",

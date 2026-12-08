@@ -233,33 +233,38 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 
 	muxOption := &outbound.SingMuxOption{}
 	if muxMapping, muxExist := mapping["smux"].(map[string]any); muxExist {
-		err = decoder.Decode(muxMapping, muxOption)
-		if err != nil {
+		if err := decoder.Decode(muxMapping, muxOption); err != nil {
+			_ = proxy.Close()
 			return nil, err
 		}
 	}
 
 	muxCoolOption := &outbound.MuxCoolOption{}
 	if muxMapping, muxExist := mapping["mux.cool"].(map[string]any); muxExist {
-		err = decoder.Decode(muxMapping, muxCoolOption)
-		if err != nil {
+		if err := decoder.Decode(muxMapping, muxCoolOption); err != nil {
+			_ = proxy.Close()
 			return nil, err
 		}
 	}
 	if muxOption.Enabled && muxCoolOption.Enabled {
+		_ = proxy.Close()
 		return nil, fmt.Errorf("smux and mux.cool cannot be enabled together")
 	}
 	if muxOption.Enabled {
-		proxy, err = outbound.NewSingMux(*muxOption, proxy)
+		wrapped, err := outbound.NewSingMux(*muxOption, proxy)
 		if err != nil {
+			_ = proxy.Close()
 			return nil, err
 		}
+		proxy = wrapped
 	}
 	if muxCoolOption.Enabled || muxCoolOption.MaxConcurrency < 0 || muxCoolOption.MaxConnections < 0 || muxCoolOption.MaxCarriers < 0 || muxCoolOption.XUDPConcurrency < 0 {
-		proxy, err = outbound.NewMuxCool(*muxCoolOption, proxy)
+		wrapped, err := outbound.NewMuxCool(*muxCoolOption, proxy)
 		if err != nil {
+			_ = proxy.Close()
 			return nil, err
 		}
+		proxy = wrapped
 	}
 
 	proxy = outbound.NewAutoCloseProxyAdapter(proxy)
