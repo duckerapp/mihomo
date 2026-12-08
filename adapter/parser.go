@@ -275,6 +275,7 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 		case outbound.Udp443Reject:
 			proxy = outbound.NewUdp443(proxy, basicOption.Udp443)
 		default:
+			_ = proxy.Close()
 			return nil, fmt.Errorf("unsupport udp-443 value: %s", basicOption.Udp443)
 		}
 	}
