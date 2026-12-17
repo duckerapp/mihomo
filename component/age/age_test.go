@@ -1,6 +1,8 @@
 package age_test
 
 import (
+	"bytes"
+	"sync"
 	"testing"
 
 	"github.com/metacubex/mihomo/component/age"
@@ -47,4 +49,67 @@ func TestAge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGlobalSecretKeysConcurrent(t *testing.T) {
+	t.Cleanup(func() {
+		age.SetGlobalSecretKeys()
+	})
+
+	sec1, pub1, err := age.GenX25519KeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec2, pub2, err := age.GenX25519KeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := []byte("concurrent age payload")
+	enc1, err := age.EncryptBytes(plain, pub1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc2, err := age.EncryptBytes(plain, pub2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	age.SetGlobalSecretKeys(sec1, sec2)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				if (id+j)%2 == 0 {
+					age.SetGlobalSecretKeys(sec1, sec2)
+				} else {
+					age.SetGlobalSecretKeys(sec2, sec1)
+				}
+			}
+		}(i)
+	}
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				target := enc1
+				if (id+j)%2 == 1 {
+					target = enc2
+				}
+				got, err := age.DecryptBytes(target)
+				if err != nil {
+					t.Errorf("DecryptBytes failed: %v", err)
+					return
+				}
+				if !bytes.Equal(got, plain) {
+					t.Errorf("DecryptBytes mismatch: got %q", got)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
 }

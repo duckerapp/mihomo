@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/metacubex/age"
@@ -14,7 +15,10 @@ import (
 
 const FileHeader = armor.Header
 
-var globalSecretKeys []string
+var (
+	globalSecretKeysMu sync.RWMutex
+	globalSecretKeys   []string
+)
 
 // parseIdentities parse age-secret-key to age.Identity
 func parseIdentities(secretKey string) ([]age.Identity, error) {
@@ -58,7 +62,13 @@ func ToPublicKeys(secretKeys ...string) (publicKeys []string, err error) {
 
 // SetGlobalSecretKeys set global secret keys, which will be used when decrypting
 func SetGlobalSecretKeys(secretKeys ...string) {
-	globalSecretKeys = append(globalSecretKeys[:0], secretKeys...)
+	var copied []string
+	if len(secretKeys) > 0 {
+		copied = append([]string(nil), secretKeys...)
+	}
+	globalSecretKeysMu.Lock()
+	globalSecretKeys = copied
+	globalSecretKeysMu.Unlock()
 }
 
 // VeritySecretKeys check if the secret key is valid
@@ -98,7 +108,10 @@ func DecryptBytes(data []byte, secretKeys ...string) ([]byte, error) {
 		}
 		identities = append(identities, identity...)
 	}
-	for _, secretKey := range globalSecretKeys {
+	globalSecretKeysMu.RLock()
+	globals := globalSecretKeys
+	globalSecretKeysMu.RUnlock()
+	for _, secretKey := range globals {
 		identity, err := parseIdentities(secretKey)
 		if err != nil {
 			return nil, err
