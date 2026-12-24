@@ -160,4 +160,4 @@ replace google.golang.org/protobuf => github.com/metacubex/protobuf-go v0.0.0-20
 
 replace github.com/metacubex/utls => github.com/duckerapp/utls v1.9.0-alpha.1.0.20261216184214-79436a61798f
 
-replace github.com/metacubex/sing-mux => github.com/duckerapp/sing-mux v0.3.15-0.20261224140128-a7be01371df4
+replace github.com/metacubex/sing-mux => github.com/duckerapp/sing-mux v0.0.0-20261224153355-597fc390b86a
